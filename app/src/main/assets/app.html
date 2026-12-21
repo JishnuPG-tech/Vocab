@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>BankVocab</title>
+<style>
+@font-face{font-family:'Fraunces';src:url('file:///android_res/font/olyford_bold.otf');font-weight:700}
+@font-face{font-family:'DM Sans';src:url('file:///android_res/font/dmssans_regular.ttf');font-weight:400 700}
+:root{--bg:#262626;--sf:#3D3D3D;--ink:#F0E8D8;--sg:#98C4C3;--co:#F29A8C;--gr:#B5D98F;--mu:#B9B4AA}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;width:100%;height:100%;background:var(--bg);color:var(--ink);font-family:'DM Sans',sans-serif;overflow:hidden}
+button,input{font-family:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0}
+.c{border:2.5px solid #111;border-radius:20px;box-shadow:0 5px 0 #111;background:var(--sf)}
+.p{transition:transform .12s,box-shadow .12s}.p:active{transform:translateY(3px);box-shadow:0 2px 0 #111!important}
+.s{font-family:'Fraunces',serif;font-weight:700}
+#app{position:relative;width:100%;height:100%;display:flex;flex-direction:column}
+#main{flex:1;overflow-y:auto;position:relative;padding-bottom:92px}
+#main.full{padding-bottom:20px}
+#nav{position:fixed;left:0;right:0;bottom:0;height:82px;background:#1C1C1C;display:flex;justify-content:space-around;align-items:center;border-top:2px solid #111;z-index:20}
+#nav.hide{display:none}
+.nb{width:68px;height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:#A9A59C}
+.nb.on{color:var(--ink)}.nb.on .pill{background:var(--sf)}
+.pill{width:54px;height:30px;border-radius:15px;display:flex;align-items:center;justify-content:center}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="main"></div>
+  <div id="nav"></div>
+</div>
+<script>
+const words = JSON.parse(Android.getWords());
+const rawRules = JSON.parse(Android.getRules());
+let tab = 0, idx = 0, lvl = 'All', ltr = 'All', touchY = 0;
+const favs = new Set(), saved = new Set(), seen = new Set();
+
+function ic(d, s=22, col='currentColor'){
+  return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${col}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
+}
+const P = {
+  home:'M3 11l9-8 9 8M5 9.5V20h14V9.5',
+  grid:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
+  book:'M4 19.5A2.5 2.5 0 016.5 17H20M4 4.5A2.5 2.5 0 016.5 2H20v20H6.5A2.5 2.5 0 014 19.5v-15z',
+  cap:'M2 9l10-5 10 5-10 5zM6 11.5V16c3 2.5 9 2.5 12 0v-4.5',
+  bars:'M5 20V10M12 20V4M19 20v-7',
+  sun:'M12 16a4 4 0 100-8 4 4 0 000 8zM12 2v2M12 20v2M2 12h2M20 12h2',
+  bm:'M6 3h12v18l-6-4-6 4z',
+  heart:'M12 20s-8-5-8-11a4.5 4.5 0 018-2.8A4.5 4.5 0 0120 9c0 6-8 11-8 11z',
+  share:'M4 14c0-5 4-8 10-8V3l7 6-7 6v-3c-4 0-7 1-10 4z',
+  info:'M12 21a9 9 0 100-18 9 9 0 000 18zM12 11v6M12 7.5v.01'
+};
+
+function filtered(){
+  const f = words.filter(w => (lvl==='All'||w.level===lvl) && (ltr==='All'||w.letter===ltr));
+  return f.length ? f : words;
+}
+
+function renderNav(){
+  const hideNav = (tab === 2 && rView !== 'list');
+  document.getElementById('nav').className = hideNav ? 'hide' : '';
+  document.getElementById('main').className = hideNav ? 'full' : '';
+  const items = [['home','Vocab',0],['grid','Topics',1],['book','120 Rules',2],['cap','Practice',3],['bars','Stats',4]];
+  document.getElementById('nav').innerHTML = items.map(([k,l,i]) =>
+    `<button class="nb ${tab===i?'on':''}" onclick="tab=${i};rView='list';render()"><span class="pill">${ic(P[k],20)}</span><span style="font:600 11px 'DM Sans'">${l}</span></button>`
+  ).join('');
+}
+
+function renderWords(){
+  const list = filtered();
+  const w = list[idx % list.length];
+  seen.add(w.word);
+  const c = Math.min(5, seen.size);
+  document.getElementById('main').innerHTML = `
+    <div id="swipeArea" style="min-height:calc(100vh - 90px);display:flex;flex-direction:column">
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:18px 20px">
+        <button class="c p" style="width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center" onclick="tab=4;render()">${ic(P.bars,20)}</button>
+        <div class="c" style="height:44px;padding:0 16px;border-radius:22px;display:flex;align-items:center;gap:10px">
+          <span style="font:700 13px 'DM Sans'">${c} / 5</span>
+          <div style="display:flex;gap:4px">${[0,1,2,3,4].map(i=>`<div style="width:16px;height:6px;border-radius:3px;border:1.5px solid #111;background:${i<c?'var(--sg)':'#555'}"></div>`).join('')}</div>
+        </div>
+        <button class="c p" style="width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center" onclick="idx++;render()">${ic(P.sun,20)}</button>
+      </div>
+      <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:8px 22px">
+        <span style="padding:4px 14px;border-radius:99px;background:var(--co);color:#111;border:2px solid #111;font:700 11px 'DM Sans';letter-spacing:1.6px">${w.level.toUpperCase()}</span>
+        <div class="s" style="font-size:46px;line-height:1.1;margin:10px 0">${w.word}</div>
+        <button class="c p" style="height:42px;padding:0 18px;border-radius:21px;font:500 15px 'DM Sans'" onclick="Android.speak('${w.word.replace(/'/g,"")}')">${w.ipa} 🔊</button>
+        <div class="c" style="width:100%;margin:18px 0 12px;padding:12px 18px;background:var(--sg);color:#111">
+          <div style="font:700 10px 'DM Sans';letter-spacing:2px;opacity:.75">SYNONYMS</div>
+          <div class="s" style="font-size:22px;margin-top:2px">${w.synonyms}</div>
+        </div>
+        <p style="margin:0 0 20px;font:400 16px/1.45 'DM Sans';color:var(--mu)">${w.meaning}</p>
+        <div style="display:flex;gap:14px">
+          <button class="c p" style="width:52px;height:52px;border-radius:18px;display:flex;align-items:center;justify-content:center" onclick="alert('${w.word}\\nMeaning: ${w.meaning.replace(/'/g,"")}\\nSynonyms: ${w.synonyms.replace(/'/g,"")}\\nAntonyms: ${w.antonyms.replace(/'/g,"")}\\nExample: ${w.example.replace(/'/g,"")}')">${ic(P.info,20)}</button>
+          <button class="c p" style="width:52px;height:52px;border-radius:18px;display:flex;align-items:center;justify-content:center" onclick="Android.share('${w.word}: ${w.meaning.replace(/'/g,"")}')">${ic(P.share,20)}</button>
+          <button class="c p" style="width:52px;height:52px;border-radius:18px;display:flex;align-items:center;justify-content:center;color:${favs.has(w.word)?'var(--co)':'var(--ink)'}" onclick="favs.has('${w.word}')?favs.delete('${w.word}'):favs.add('${w.word}');render()">${ic(P.heart,20)}</button>
+          <button class="c p" style="width:52px;height:52px;border-radius:18px;display:flex;align-items:center;justify-content:center;color:${saved.has(w.word)?'var(--sg)':'var(--ink)'}" onclick="saved.has('${w.word}')?saved.delete('${w.word}'):saved.add('${w.word}');render()">${ic(P.bm,20)}</button>
+        </div>
+        <div style="margin-top:18px;font:500 12px 'DM Sans';color:var(--mu);opacity:.7">Swipe up for next word</div>
+      </div>
+    </div>`;
+  const el = document.getElementById('swipeArea');
+  el.ontouchstart = e => { touchY = e.touches[0].clientY; };
+  el.ontouchend = e => {
+    const dy = touchY - e.changedTouches[0].clientY;
+    if (dy > 45) { idx++; render(); }
+    else if (dy < -45) { idx = (idx - 1 + filtered().length) % filtered().length; render(); }
+  };
+}
+
+function renderTopics(){
+  const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+  document.getElementById('main').innerHTML = `
+    <div style="padding:20px">
+      <div class="s" style="font-size:28px;margin-bottom:14px">Explore topics</div>
+      <div style="display:flex;gap:8px;margin-bottom:14px;overflow-x:auto">
+        ${['All','Simple','Intermediate','Hard'].map(l=>`<button class="c p" style="padding:8px 16px;border-radius:18px;background:${lvl===l?'var(--ink)':'var(--sf)'};color:${lvl===l?'#111':'var(--ink)'};font:700 13px 'DM Sans'" onclick="lvl='${l}';render()">${l}</button>`).join('')}
+      </div>
+      <button class="c p" style="width:100%;height:46px;border-radius:16px;background:var(--sg);color:#111;font:700 15px 'DM Sans';margin-bottom:12px" onclick="ltr='All';tab=0;idx=0;render()">All (${words.length})</button>
+      <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:8px">
+        ${letters.map(L=>{const cnt=words.filter(w=>w.letter===L).length;return `<button class="c p" style="height:54px;border-radius:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;opacity:${cnt?1:.45}" onclick="ltr='${L}';tab=0;idx=0;render()"><span class="s" style="font-size:18px">${L}</span><span style="font-size:11px;color:var(--mu)">${cnt}</span></button>`;}).join('')}
+      </div>
+    </div>`;
+}
+
+// 120 Rules (Design.md + PRD.md)
+const SHORT = ["Each vs every","Both + not","Who, which, that","If sentences","One of the"];
+let unlocked = Number(localStorage.getItem('unlockedRule') || 1);
+let rDone = new Set(JSON.parse(localStorage.getItem('doneRules') || '[]'));
+let rView = 'list', curRule = 1, rQueue = [], rTotal = 5, rAnswered = null, rIsCp = false;
+
+function saveProg(){
+  localStorage.setItem('unlockedRule', String(unlocked));
+  localStorage.setItem('doneRules', JSON.stringify([...rDone]));
+}
+function getShortTitle(r){
+  if(r.rule_number <= SHORT.length) return SHORT[r.rule_number - 1];
+  return r.title.replace(/\(.*?\)/g,'').replace(/^(Difference Between|Usage of|Use of|Position of|Order of|Rules for)\s+/i,'').trim().slice(0,24);
+}
+function buildQs(r){
+  const exs = (r.correct_examples || '').split('|').map(s=>s.split('(')[0].trim()).filter(Boolean);
+  const kws = (r.key_words_or_lists || '').split('|').map(s=>s.trim()).filter(k=>k && !k.includes('('));
+  const qs = [];
+  for(let i=0;i<5;i++){
+    const s = exs[i % exs.length] || r.title;
+    const ans = kws.find(k => s.toLowerCase().includes(k.toLowerCase())) || s.split(' ')[0];
+    const dist = kws.find(k => k.toLowerCase() !== ans.toLowerCase()) || 'none';
+    const opts = Math.random() < 0.5 ? [ans, dist] : [dist, ans];
+    const blank = s.replace(new RegExp(`(${ans.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')})`, 'i'), '___');
+    qs.push({type:'choose', text:blank, opts, ans, why:r.memory_trick});
+  }
+  return qs;
+}
+
+function renderRules(){
+  if(rView === 'list'){
+    let rows = '';
+    for(let i=0;i<rawRules.length;i++){
+      const r = rawRules[i], n = r.rule_number;
+      const st = rDone.has(n) ? '✓' : (n <= unlocked ? '→' : '🔒');
+      rows += `<button class="c p" style="width:100%;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;text-align:left;opacity:${n<=unlocked?1:.5}" onclick="if(${n}<=${unlocked}){curRule=${n};rView='lesson';render();}"><span style="font:700 15px 'DM Sans'">${n}. ${getShortTitle(r)}</span><span>${st}</span></button>`;
+      if(n % 5 === 0){
+        const blk = n / 5, cpOpen = unlocked > n || rDone.has(n);
+        rows += `<button class="c p" style="width:100%;padding:12px 16px;background:${cpOpen?'var(--sg)':'var(--sf)'};color:${cpOpen?'#111':'var(--ink)'};display:flex;justify-content:space-between;align-items:center;opacity:${cpOpen?1:.5}" onclick="if(${cpOpen}){startCp(${blk});}"><span style="font:700 14px 'DM Sans'">Checkpoint ${blk} (10 Qs)</span><span>${cpOpen?'Play':'🔒'}</span></button>`;
+      }
+    }
+    document.getElementById('main').innerHTML = `<div style="padding:20px;display:flex;flex-direction:column;gap:10px"><div class="s" style="font-size:28px;margin-bottom:4px">120 Rules</div>${rows}</div>`;
+  } else if(rView === 'lesson'){
+    const r = rawRules[curRule - 1];
+    const ok = (r.correct_examples || '').split('|')[0].split('(')[0].trim();
+    const bad = (r.incorrect_examples || '').split('|')[0].trim();
+    const badOnly = (bad.includes('->') ? bad.split('->')[0] : bad).split('(')[0].trim();
+    const sayOnly = bad.includes('->') ? bad.split('->')[1].split('(')[0].trim() : ok;
+    document.getElementById('main').innerHTML = `
+      <div style="padding:20px;display:flex;flex-direction:column;gap:12px">
+        <div style="display:flex;align-items:center;gap:12px">
+          <button class="c p" style="width:44px;height:44px;border-radius:50%" onclick="rView='list';render()">←</button>
+          <span style="font:700 13px 'DM Sans';color:var(--mu)">Rule ${r.rule_number} of 120</span>
+        </div>
+        <div class="s" style="font-size:28px;line-height:1.15">${getShortTitle(r)}</div>
+        <div><span style="padding:4px 12px;border-radius:99px;background:var(--sf);font:700 12px 'DM Sans'">${r.difficulty_level}</span></div>
+        <div class="c" style="padding:16px;font:400 16px/1.45 'DM Sans'">${r.memory_trick}</div>
+        <div class="c" style="padding:16px;background:var(--sg);color:#111"><div style="font:700 13px 'DM Sans';opacity:.75;margin-bottom:4px">Example</div><div style="font:700 18px 'DM Sans'">${ok}</div></div>
+        <div class="c" style="padding:16px;background:var(--co);color:#111"><div style="font:700 13px 'DM Sans';opacity:.75;margin-bottom:4px">Don't say</div><div style="text-decoration:line-through;font-size:15px">${badOnly}</div><div style="font:700 15px 'DM Sans';margin-top:4px">Say: ${sayOnly}</div></div>
+        <button class="c p" style="width:100%;height:54px;border-radius:28px;background:var(--sg);color:#111;font:700 16px 'DM Sans';margin-top:6px" onclick="startRuleQuiz()">Start quiz</button>
+      </div>`;
+  } else if(rView === 'quiz'){
+    if(!rQueue.length){
+      rView = 'done';
+      if(!rIsCp){
+        rDone.add(curRule);
+        if(curRule >= unlocked && unlocked < 120) unlocked = curRule + 1;
+        saveProg();
+      }
+      render();
+      return;
+    }
+    const q = rQueue[0], solved = rTotal - rQueue.length;
+    const bars = Array.from({length:rTotal}, (_,i)=>`<div style="flex:1;height:6px;border-radius:3px;background:${i<solved?'var(--sg)':'#555'}"></div>`).join('');
+    document.getElementById('main').innerHTML = `
+      <div style="padding:20px;display:flex;flex-direction:column;gap:14px">
+        <div style="display:flex;align-items:center;justify-content:space-between">
+          <button class="c p" style="width:44px;height:44px;border-radius:50%" onclick="rView='list';render()">←</button>
+          <span style="font:700 15px 'DM Sans'">${rIsCp?'Checkpoint':getShortTitle(rawRules[curRule-1])} · ${solved}/${rTotal}</span>
+          <div style="width:44px"></div>
+        </div>
+        <div style="display:flex;gap:4px">${bars}</div>
+        <div class="c" style="padding:18px;font:700 19px/1.4 'DM Sans'">${q.text}</div>
+        ${q.type==='choose' ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">${q.opts.map(o=>`<button class="c p" ${rAnswered!==null?'disabled':''} style="min-height:52px;border-radius:28px;font:700 15px 'DM Sans'" onclick="ansQ('${o.replace(/'/g,"")}')">${o}</button>`).join('')}</div>`
+        : `<input id="tIn" ${rAnswered!==null?'disabled':''} placeholder="Type your answer" style="width:100%;min-height:52px;border-radius:28px;border:2px solid var(--sg);background:var(--sf);padding:0 16px"><button class="c p" ${rAnswered!==null?'disabled':''} style="height:52px;border-radius:28px;background:var(--sg);color:#111;font:700 15px 'DM Sans'" onclick="ansQ(document.getElementById('tIn').value)">Check</button>`}
+        ${rAnswered!==null ? `<div class="c" style="padding:14px;background:${rAnswered?'var(--gr)':'var(--co)'};color:#111;font:700 14px 'DM Sans'">${rAnswered?'✓ Correct. ':'✕ Answer: '+q.ans+'. '}${q.why}</div><button class="c p" style="height:54px;border-radius:28px;background:var(--sg);color:#111;font:700 16px 'DM Sans'" onclick="nextQ()">Continue</button>` : ''}
+      </div>`;
+  } else if(rView === 'done'){
+    const is5 = !rIsCp && (curRule % 5 === 0);
+    document.getElementById('main').innerHTML = `
+      <div style="padding:40px 20px;text-align:center;display:flex;flex-direction:column;gap:16px">
+        <div class="s" style="font-size:30px">${rIsCp?'Checkpoint passed!':getShortTitle(rawRules[curRule-1])+' done'}</div>
+        <p style="color:var(--mu)">All ${rTotal} questions solved.</p>
+        ${is5 ? `<button class="c p" style="height:54px;border-radius:28px;background:var(--sg);color:#111;font:700 16px 'DM Sans'" onclick="startCp(${curRule/5})">Start checkpoint</button>`
+        : `<button class="c p" style="height:54px;border-radius:28px;background:var(--sg);color:#111;font:700 16px 'DM Sans'" onclick="curRule=Math.min(120,curRule+1);rView='lesson';render()">Next rule</button>`}
+        <button class="c p" style="height:48px;border-radius:28px;font:700 14px 'DM Sans'" onclick="rView='list';render()">Back to Rule List</button>
+      </div>`;
+  }
+}
+
+function startRuleQuiz(){ rIsCp=false; rQueue=buildQs(rawRules[curRule-1]); rTotal=5; rAnswered=null; rView='quiz'; render(); }
+function startCp(blk){
+  rIsCp=true; rQueue=[]; const start=(blk-1)*5;
+  for(let i=0;i<5;i++) rQueue.push(...buildQs(rawRules[start+i]).slice(0,2));
+  rQueue.sort(()=>Math.random()-0.5); rTotal=10; rAnswered=null; rView='quiz'; render();
+}
+function ansQ(v){
+  if(!v || !v.trim()) return;
+  rAnswered = (v.trim().toLowerCase() === rQueue[0].ans.toLowerCase());
+  render();
+}
+function nextQ(){
+  const item = rQueue.shift();
+  if(!rAnswered) rQueue.push(item);
+  rAnswered = null;
+  render();
+}
+
+function renderPractice(){
+  document.getElementById('main').innerHTML = `
+    <div style="padding:20px">
+      <div class="s" style="font-size:28px;margin-bottom:16px">Practice</div>
+      <div class="c" style="padding:18px;margin-bottom:14px;background:var(--sg);color:#111">
+        <div class="s" style="font-size:22px">Bank Exam Readiness</div>
+        <div style="font-size:14px;margin-top:4px">${words.length} Official Vocabs • ${rawRules.length} Grammar Rules</div>
+      </div>
+      <div class="c p" style="padding:18px;margin-bottom:12px" onclick="tab=0;render()">
+        <div class="s" style="font-size:20px">Flash cards</div>
+        <div style="font-size:14px;color:var(--mu);margin-top:4px">Swipe through high-frequency SBI/IBPS PO words</div>
+      </div>
+      <div class="c p" style="padding:18px" onclick="tab=2;rView='list';render()">
+        <div class="s" style="font-size:20px">120 Rules Mastery</div>
+        <div style="font-size:14px;color:var(--mu);margin-top:4px">${rDone.size} / 120 rules completed</div>
+      </div>
+    </div>`;
+}
+
+function renderStats(){
+  document.getElementById('main').innerHTML = `
+    <div style="padding:20px">
+      <div class="s" style="font-size:28px;margin-bottom:16px">Word stats</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+        <div class="c" style="padding:16px"><div class="s" style="font-size:24px">${seen.size}</div><div style="font-size:13px;color:var(--mu)">Words Read</div></div>
+        <div class="c" style="padding:16px"><div class="s" style="font-size:24px">${favs.size}</div><div style="font-size:13px;color:var(--mu)">Favorited</div></div>
+        <div class="c" style="padding:16px"><div class="s" style="font-size:24px">${saved.size}</div><div style="font-size:13px;color:var(--mu)">Saved</div></div>
+        <div class="c" style="padding:16px"><div class="s" style="font-size:24px">${rDone.size}/120</div><div style="font-size:13px;color:var(--mu)">Rules Mastered</div></div>
+      </div>
+    </div>`;
+}
+
+function render(){
+  renderNav();
+  if(tab===0) renderWords();
+  else if(tab===1) renderTopics();
+  else if(tab===2) renderRules();
+  else if(tab===3) renderPractice();
+  else if(tab===4) renderStats();
+}
+render();
+</script>
+</body>
+</html>
